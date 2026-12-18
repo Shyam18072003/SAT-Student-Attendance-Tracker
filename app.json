@@ -25,6 +25,16 @@
       "eas": {
         "projectId": "efc38bbd-cd50-44ea-b58d-ece8fc7f78e5"
       }
+    },
+    "plugins": [
+      "@react-native-community/datetimepicker",
+      "expo-status-bar"
+    ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/efc38bbd-cd50-44ea-b58d-ece8fc7f78e5"
     }
   }
 }

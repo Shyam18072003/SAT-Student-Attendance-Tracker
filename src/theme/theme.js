@@ -1,18 +1,19 @@
 export const COLORS = {
-  primary: '#6366F1', // Premium Indigo
-  secondary: '#8B5CF6', // Royal Purple Accent
-  background: '#0F172A', // Slate 900 (Dark deep background)
-  cardBg: '#1E293B', // Slate 800 (Card background)
-  textPrimary: '#F8FAFC', // Slate 50 (High contrast text)
-  textSecondary: '#94A3B8', // Slate 400 (Muted subtext)
-  accent: '#38BDF8', // Sky blue for badges/interactive highlights
-  success: '#10B981', // Emerald for positive state
-  error: '#EF4444', // Red for errors/danger
-  warning: '#F59E0B', // Amber for mixed state
-  divider: '#334155', // Slate 700 for line borders
+  primary: '#3B82F6', // Royal blue for main actions and buttons
+  secondary: '#8B5CF6', // Purple for toggle routine buttons
+  background: '#F8F9FA', // Off-white for general background
+  cardBg: '#FFFFFF', // Pure white for cards and menu listings
+  textPrimary: '#1F2937', // Near-black for primary titles and texts
+  textSecondary: '#6B7280', // Slate/gray for secondary labels and metadata
+  accent: '#3B82F6', // Consistent highlight color
+  success: '#10B981', // Emerald green for Attended and positive thresholds
+  error: '#EF4444', // Red for Missed and warning thresholds
+  warning: '#F59E0B', // Yellow/orange for moderate warning status
+  divider: '#E5E7EB', // Very light divider gray
   white: '#FFFFFF',
   shadow: '#000000',
-  glassBorder: 'rgba(255, 255, 255, 0.08)',
+  glassBorder: 'rgba(0, 0, 0, 0.05)',
+  stepperBlue: '#3B82F6', // Blue for Req % buttons
 };
 
 export const SPACING = {
@@ -32,8 +33,8 @@ export const SIZES = {
 };
 
 export const FONTS = {
-  // Safe default fonts that map to clean modern styles
   bold: 'System',
   medium: 'System',
   regular: 'System',
 };
+

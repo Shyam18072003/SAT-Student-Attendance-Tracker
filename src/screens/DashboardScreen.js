@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 import {
   StyleSheet,
   Text,
@@ -8,9 +8,9 @@ import {
   Alert,
   Share,
   Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   Settings,
   HelpCircle,
@@ -21,26 +21,34 @@ import {
   Grid,
   ChevronRight,
   TrendingUp,
-} from 'lucide-react-native';
-import { COLORS, SPACING, SIZES } from '../theme/theme';
+  BookOpen,
+} from "lucide-react-native";
+import { COLORS, SPACING, SIZES } from "../theme/theme";
 
-export default function DashboardScreen() {
+export default function DashboardScreen({ navigation }) {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: 'Manage your academic attendance, routine, and projects with AttendanceTracker Pro! Download now.',
+        message:
+          "Manage your academic attendance, routine, and projects with AttendanceTracker Pro! Download now.",
       });
     } catch (error) {
-      Alert.alert('Error', 'Failed to share the app.');
+      Alert.alert("Error", "Failed to share the app.");
     }
   };
 
   const handleRateUs = () => {
-    Alert.alert('Rate Us', 'Thank you for loving AttendanceTracker Pro! App Store/Play Store rating flow will open here.');
+    Alert.alert(
+      "Rate Us",
+      "Thank you for loving AttendanceTracker Pro! App Store/Play Store rating flow will open here.",
+    );
   };
 
   const handleMoreApps = () => {
-    Alert.alert('More Apps', 'Check out our developer profile for more utility apps!');
+    Alert.alert(
+      "More Apps",
+      "Check out our developer profile for more utility apps!",
+    );
   };
 
   const handleMenuPress = (item) => {
@@ -48,8 +56,11 @@ export default function DashboardScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Header Block */}
         <View style={styles.header}>
           <View>
@@ -69,7 +80,7 @@ export default function DashboardScreen() {
         {/* Dynamic Glassmorphic Stats Card */}
         <View style={styles.statsCardWrapper}>
           <LinearGradient
-            colors={['rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.02)']}
+            colors={["rgba(255, 255, 255, 0.05)", "rgba(255, 255, 255, 0.02)"]}
             style={styles.statsCard}
           >
             <View style={styles.statsHeader}>
@@ -101,10 +112,15 @@ export default function DashboardScreen() {
           {/* Card 1: Settings */}
           <TouchableOpacity
             style={styles.menuCard}
-            onPress={() => handleMenuPress('Settings')}
+            onPress={() => handleMenuPress("Settings")}
             activeOpacity={0.7}
           >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(99, 102, 241, 0.15)' }]}>
+            <View
+              style={[
+                styles.iconWrapper,
+                { backgroundColor: "rgba(99, 102, 241, 0.15)" },
+              ]}
+            >
               <Settings color={COLORS.primary} size={24} />
             </View>
             <Text style={styles.menuCardTitle}>Settings</Text>
@@ -114,10 +130,15 @@ export default function DashboardScreen() {
           {/* Card 2: FAQs */}
           <TouchableOpacity
             style={styles.menuCard}
-            onPress={() => handleMenuPress('FAQs')}
+            onPress={() => handleMenuPress("FAQs")}
             activeOpacity={0.7}
           >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+            <View
+              style={[
+                styles.iconWrapper,
+                { backgroundColor: "rgba(139, 92, 246, 0.15)" },
+              ]}
+            >
               <HelpCircle color={COLORS.secondary} size={24} />
             </View>
             <Text style={styles.menuCardTitle}>FAQs</Text>
@@ -127,10 +148,15 @@ export default function DashboardScreen() {
           {/* Card 3: Bug Reports */}
           <TouchableOpacity
             style={styles.menuCard}
-            onPress={() => handleMenuPress('Bug Reports')}
+            onPress={() => handleMenuPress("Bug Reports")}
             activeOpacity={0.7}
           >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
+            <View
+              style={[
+                styles.iconWrapper,
+                { backgroundColor: "rgba(239, 68, 68, 0.15)" },
+              ]}
+            >
               <Bug color={COLORS.error} size={24} />
             </View>
             <Text style={styles.menuCardTitle}>Bug Reports</Text>
@@ -140,14 +166,37 @@ export default function DashboardScreen() {
           {/* Card 4: Testimonials */}
           <TouchableOpacity
             style={styles.menuCard}
-            onPress={() => handleMenuPress('Testimonials')}
+            onPress={() => handleMenuPress("Testimonials")}
             activeOpacity={0.7}
           >
-            <View style={[styles.iconWrapper, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
+            <View
+              style={[
+                styles.iconWrapper,
+                { backgroundColor: "rgba(56, 189, 248, 0.15)" },
+              ]}
+            >
               <MessageSquare color={COLORS.accent} size={24} />
             </View>
             <Text style={styles.menuCardTitle}>Testimonials</Text>
             <Text style={styles.menuCardDesc}>Student feedback</Text>
+          </TouchableOpacity>
+
+          {/* PYQ Vault shortcut */}
+          <TouchableOpacity
+            style={styles.menuCard}
+            onPress={() => navigation.navigate("PYQ")}
+            activeOpacity={0.7}
+          >
+            <View
+              style={[
+                styles.iconWrapper,
+                { backgroundColor: "rgba(59, 130, 246, 0.15)" },
+              ]}
+            >
+              <BookOpen color={COLORS.primary} size={24} />
+            </View>
+            <Text style={styles.menuCardTitle}>PYQ Vault</Text>
+            <Text style={styles.menuCardDesc}>Browse previous papers</Text>
           </TouchableOpacity>
         </View>
 
@@ -155,46 +204,79 @@ export default function DashboardScreen() {
         <Text style={styles.sectionTitle}>Support & Actions</Text>
         <View style={styles.actionsContainer}>
           {/* Action 1: Share */}
-          <TouchableOpacity style={styles.actionRow} onPress={handleShare} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={handleShare}
+            activeOpacity={0.7}
+          >
             <View style={styles.actionLeft}>
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
+              <View
+                style={[
+                  styles.actionIconWrapper,
+                  { backgroundColor: "rgba(16, 185, 129, 0.15)" },
+                ]}
+              >
                 <Share2 color={COLORS.success} size={20} />
               </View>
               <View>
                 <Text style={styles.actionTitle}>Share with Friends</Text>
-                <Text style={styles.actionSubtitle}>Help classmates stay organized</Text>
+                <Text style={styles.actionSubtitle}>
+                  Help classmates stay organized
+                </Text>
               </View>
             </View>
             <ChevronRight color={COLORS.textSecondary} size={20} />
-          </</TouchableOpacity>
+          </TouchableOpacity>
 
           {/* Action 2: Rate Us */}
-          <TouchableOpacity style={styles.actionRow} onPress={handleRateUs} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={handleRateUs}
+            activeOpacity={0.7}
+          >
             <View style={styles.actionLeft}>
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
+              <View
+                style={[
+                  styles.actionIconWrapper,
+                  { backgroundColor: "rgba(245, 158, 11, 0.15)" },
+                ]}
+              >
                 <Star color={COLORS.warning} size={20} />
               </View>
               <View>
                 <Text style={styles.actionTitle}>Rate Us</Text>
-                <Text style={styles.actionSubtitle}>Show some love on the App Store</Text>
+                <Text style={styles.actionSubtitle}>
+                  Show some love on the App Store
+                </Text>
               </View>
             </View>
             <ChevronRight color={COLORS.textSecondary} size={20} />
-          </</TouchableOpacity>
+          </TouchableOpacity>
 
           {/* Action 3: More Apps */}
-          <TouchableOpacity style={styles.actionRow} onPress={handleMoreApps} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={handleMoreApps}
+            activeOpacity={0.7}
+          >
             <View style={styles.actionLeft}>
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+              <View
+                style={[
+                  styles.actionIconWrapper,
+                  { backgroundColor: "rgba(139, 92, 246, 0.15)" },
+                ]}
+              >
                 <Grid color={COLORS.secondary} size={20} />
               </View>
               <View>
                 <Text style={styles.actionTitle}>More Apps</Text>
-                <Text style={styles.actionSubtitle}>Explore other tools we built</Text>
+                <Text style={styles.actionSubtitle}>
+                  Explore other tools we built
+                </Text>
               </View>
             </View>
             <ChevronRight color={COLORS.textSecondary} size={20} />
-          </</TouchableOpacity>
+          </TouchableOpacity>
         </View>
 
         {/* Footer */}
@@ -214,17 +296,17 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
-    paddingBottom: Platform.OS === 'ios' ? 120 : 100, // Leave room for tab bar
+    paddingBottom: Platform.OS === "ios" ? 120 : 100, // Leave room for tab bar
   },
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: SPACING.lg,
   },
   title: {
     fontSize: 24,
-    fontWeight: 'bold',
+    fontWeight: "bold",
     color: COLORS.textPrimary,
   },
   subtitle: {
@@ -240,11 +322,11 @@ const styles = StyleSheet.create({
   badgeText: {
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: "bold",
   },
   statsCardWrapper: {
     borderRadius: SIZES.radiusMd,
-    overflow: 'hidden',
+    overflow: "hidden",
     borderWidth: 1,
     borderColor: COLORS.glassBorder,
     marginBottom: SPACING.lg,
@@ -253,37 +335,37 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
   },
   statsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: SPACING.md,
   },
   statsTitle: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
     color: COLORS.textSecondary,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     letterSpacing: 1,
   },
   statsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-around",
+    alignItems: "center",
   },
   statItem: {
-    alignItems: 'center',
+    alignItems: "center",
     flex: 1,
   },
   statValue: {
     fontSize: 20,
-    fontWeight: 'bold',
+    fontWeight: "bold",
     color: COLORS.textPrimary,
   },
   statLabel: {
     fontSize: 11,
     color: COLORS.textSecondary,
     marginTop: 4,
-    textAlign: 'center',
+    textAlign: "center",
   },
   verticalDivider: {
     width: 1,
@@ -292,20 +374,20 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
     color: COLORS.textPrimary,
     marginBottom: SPACING.md,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   menuGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
     marginBottom: SPACING.lg,
   },
   menuCard: {
-    width: '48%',
+    width: "48%",
     backgroundColor: COLORS.cardBg,
     borderRadius: SIZES.radiusMd,
     padding: SPACING.md,
@@ -317,13 +399,13 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: SIZES.radiusSm + 4,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     marginBottom: SPACING.sm + 4,
   },
   menuCardTitle: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: "600",
     color: COLORS.textPrimary,
     marginBottom: 4,
   },
@@ -340,29 +422,29 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.md,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.divider,
   },
   actionLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
   },
   actionIconWrapper: {
     width: 36,
     height: 36,
     borderRadius: SIZES.radiusSm,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     marginRight: SPACING.md,
   },
   actionTitle: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
     color: COLORS.textPrimary,
   },
   actionSubtitle: {
@@ -371,14 +453,14 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   footer: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: SPACING.lg,
   },
   footerText: {
     fontSize: 12,
     color: COLORS.textSecondary,
-    fontWeight: '600',
+    fontWeight: "600",
     letterSpacing: 1.5,
   },
 });
