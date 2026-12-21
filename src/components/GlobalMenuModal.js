@@ -20,8 +20,6 @@ import * as ImagePicker from "expo-image-picker";
 import { AppContext } from "../context/AppContext";
 import { COLORS, SPACING, SIZES } from "../theme/theme";
 import { navigationRef } from "../../App";
-import { signOut } from "firebase/auth";
-import { auth } from "../config/firebaseConfig";
 import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "../context/AuthContext";
 
@@ -39,7 +37,7 @@ export default function GlobalMenuModal() {
   } = useContext(AppContext);
 
   const navigation = useNavigation();
-  const { logout } = useAuth();
+  const { logout, updateUserProfile } = useAuth();
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
 
   // Local state for profile editing modal
@@ -178,8 +176,16 @@ export default function GlobalMenuModal() {
       Alert.alert("Validation Error", "Profile Name cannot be empty.");
       return;
     }
-    await updateProfile(editedName.trim(), editedAvatar);
-    setEditProfileVisible(false);
+    try {
+      await updateUserProfile(editedName.trim());
+      await updateProfile(editedName.trim(), editedAvatar);
+      setEditProfileVisible(false);
+    } catch (error) {
+      Alert.alert(
+        "Profile update failed",
+        error.message || "Could not save your profile to Supabase.",
+      );
+    }
   };
 
   const handleLogout = async () => {
@@ -187,13 +193,7 @@ export default function GlobalMenuModal() {
       try {
         closeDrawer();
 
-        // Sign out from Firebase Auth
-        await signOut(auth);
-
-        // Clear local simulated states in AuthContext
-        if (logout) {
-          await logout();
-        }
+        await logout();
       } catch (error) {
         console.error("Logout error:", error);
         if (Platform.OS === "web") {

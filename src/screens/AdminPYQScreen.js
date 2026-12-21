@@ -25,7 +25,8 @@ import { AppContext } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { COLORS, SPACING, SIZES } from "../theme/theme";
 import {
-  deletePyqMetadata,
+  createPyqSubjectsAcrossColleges,
+  getEquivalentPyqSubjectIds,
   fetchPyqHierarchy,
   fetchPyqPapers,
   savePyqMetadata,
@@ -74,6 +75,22 @@ const SELECTION_KEYS = [
   "subjectId",
 ];
 const EMPTY_HIERARCHY = Object.fromEntries(LEVELS.map(({ key }) => [key, []]));
+const UPLOAD_LEVELS = [
+  { key: "pyq_universities", label: "University" },
+  { key: "pyq_branches", label: "Branch" },
+  { key: "pyq_semesters", label: "Semester" },
+  { key: "pyq_subjects", label: "Subject" },
+];
+const UPLOAD_SELECTION_KEYS = [
+  "universityId",
+  "branchId",
+  "semesterId",
+  "subjectId",
+];
+const STANDARD_SEMESTERS = Array.from(
+  { length: 8 },
+  (_, index) => `Semester ${index + 1}`,
+);
 
 function SelectModal({
   visible,
@@ -126,7 +143,7 @@ function SelectModal({
                   onPress={() => onSelect(option)}
                 >
                   <Text style={[styles.optionText, { color: colors.text }]}>
-                    {option.name}
+                    {option.label || option.name}
                   </Text>
                   {selectedId === option.id && (
                     <Ionicons
@@ -156,8 +173,19 @@ export default function AdminPYQScreen({ navigation }) {
     semesterId: null,
     subjectId: null,
   });
+  const [uploadSelection, setUploadSelection] = useState({
+    universityId: null,
+    branchId: null,
+    semesterId: null,
+    subjectId: null,
+  });
   const [levelIndex, setLevelIndex] = useState(0);
   const [pickerLevel, setPickerLevel] = useState(null);
+  const [uploadPickerLevel, setUploadPickerLevel] = useState(null);
+  const [subjectFormPickerLevel, setSubjectFormPickerLevel] = useState(null);
+  const [subjectFormUniversityId, setSubjectFormUniversityId] = useState(null);
+  const [subjectFormBranchName, setSubjectFormBranchName] = useState("");
+  const [subjectFormSemesterName, setSubjectFormSemesterName] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -187,29 +215,13 @@ export default function AdminPYQScreen({ navigation }) {
     try {
       const nextHierarchy = await fetchPyqHierarchy();
       setHierarchy(nextHierarchy);
-      if (SELECTION_KEYS.every((key) => selection[key])) {
-        const nextPapers = await fetchPyqPapers({
-          universityId: selection.universityId,
-          collegeId: selection.collegeId,
-          branchId: selection.branchId,
-          semesterId: selection.semesterId,
-          subjectId: selection.subjectId,
-        });
-        setPapers(
-          nextPapers.filter(
-            (paper) => paper.subject_id === selection.subjectId,
-          ),
-        );
-      } else {
-        setPapers([]);
-      }
       setNotice("");
     } catch (error) {
       setNotice(error.message || "Unable to load PYQ administration data.");
     } finally {
       setLoading(false);
     }
-  }, [selection]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -219,30 +231,36 @@ export default function AdminPYQScreen({ navigation }) {
 
   useEffect(() => {
     let active = true;
-    if (!SELECTION_KEYS.every((key) => selection[key])) {
+    if (
+      !uploadSelection.universityId ||
+      !uploadSelection.branchId ||
+      !uploadSelection.semesterId ||
+      !uploadSelection.subjectId
+    ) {
       setPapers([]);
       return () => {
         active = false;
       };
     }
     setPapers([]);
-    fetchPyqPapers({
-      universityId: selection.universityId,
-      collegeId: selection.collegeId,
-      branchId: selection.branchId,
-      semesterId: selection.semesterId,
-      subjectId: selection.subjectId,
-    })
+    const subjectIds = getEquivalentPyqSubjectIds(hierarchy, uploadSelection);
+    fetchPyqPapers({ universityId: uploadSelection.universityId, subjectIds })
       .then((rows) => {
-        if (active) setPapers(rows.filter((paper) => paper.subject_id === selection.subjectId));
+        if (active)
+          setPapers(
+            rows.filter((paper) => subjectIds.includes(paper.subject_id)),
+          );
       })
       .catch((error) => {
-        if (active) setNotice(error.message || 'Could not load papers for the selected subject.');
+        if (active)
+          setNotice(
+            error.message || "Could not load papers for the selected subject.",
+          );
       });
     return () => {
       active = false;
     };
-  }, [selection]);
+  }, [hierarchy, uploadSelection]);
 
   useEffect(() => {
     try {
@@ -264,6 +282,84 @@ export default function AdminPYQScreen({ navigation }) {
     );
   }, [currentLevel, currentParentId, hierarchy]);
 
+  const subjectFormBranches = useMemo(() => {
+    const collegeIds = new Set(
+      (hierarchy.pyq_colleges || [])
+        .filter(
+          (college) =>
+            !subjectFormUniversityId ||
+            college.university_id === subjectFormUniversityId,
+        )
+        .map((college) => college.id),
+    );
+    const uniqueBranches = new Map();
+    (hierarchy.pyq_branches || [])
+      .filter((branch) => collegeIds.has(branch.college_id))
+      .filter(
+        (branch) =>
+          !subjectFormSemesterName ||
+          (hierarchy.pyq_semesters || []).some(
+            (semester) =>
+              semester.branch_id === branch.id &&
+              semester.name === subjectFormSemesterName,
+          ),
+      )
+      .forEach((branch) => {
+        if (!uniqueBranches.has(branch.name)) {
+          uniqueBranches.set(branch.name, {
+            id: branch.name,
+            name: branch.name,
+            label: branch.name,
+          });
+        }
+      });
+    return [...uniqueBranches.values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }, [hierarchy, subjectFormSemesterName, subjectFormUniversityId]);
+
+  const subjectSemesterOptions = useMemo(
+    () => STANDARD_SEMESTERS.map((name) => ({ id: name, name, label: name })),
+    [],
+  );
+
+  const subjectFormOptions = (index) => {
+    if (index === 0) return hierarchy.pyq_universities || [];
+    if (index === 1) return subjectSemesterOptions;
+    return subjectFormBranches;
+  };
+
+  const optionsForUploadLevel = (index) => {
+    const universityId = uploadSelection.universityId;
+    const branchId = uploadSelection.branchId;
+    const semesterId = uploadSelection.semesterId;
+    if (index === 0) return hierarchy.pyq_universities || [];
+    if (index === 1) {
+      const collegeIds = new Set(
+        (hierarchy.pyq_colleges || [])
+          .filter((row) => row.university_id === universityId)
+          .map((row) => row.id),
+      );
+      const branches = (hierarchy.pyq_branches || []).filter((row) =>
+        collegeIds.has(row.college_id),
+      );
+      const uniqueBranches = new Map();
+      branches.forEach((branch) => {
+        if (!uniqueBranches.has(branch.name)) {
+          uniqueBranches.set(branch.name, branch);
+        }
+      });
+      return [...uniqueBranches.values()];
+    }
+    if (index === 2)
+      return (hierarchy.pyq_semesters || []).filter(
+        (row) => row.branch_id === branchId,
+      );
+    return (hierarchy.pyq_subjects || []).filter(
+      (row) => row.semester_id === semesterId,
+    );
+  };
+
   const optionsForLevel = (index) => {
     const level = LEVELS[index];
     const parentId = index === 0 ? null : selection[SELECTION_KEYS[index - 1]];
@@ -283,10 +379,47 @@ export default function AdminPYQScreen({ navigation }) {
     setPickerLevel(null);
   };
 
+  const selectUploadHierarchy = (index, record) => {
+    setUploadSelection((current) => {
+      const next = { ...current };
+      for (let i = index; i < UPLOAD_SELECTION_KEYS.length; i += 1) {
+        next[UPLOAD_SELECTION_KEYS[i]] = i === index ? record.id : null;
+      }
+      return next;
+    });
+    setPapers([]);
+    setUploadPickerLevel(null);
+  };
+
+  const selectSubjectFormRecord = (index, record) => {
+    if (index === 0) {
+      setSubjectFormUniversityId(record.id);
+      setSubjectFormSemesterName("");
+      setSubjectFormBranchName("");
+    } else if (index === 1) {
+      setSubjectFormSemesterName(record.name);
+      setSubjectFormBranchName("");
+    } else {
+      setSubjectFormBranchName(record.name);
+    }
+    setSubjectFormPickerLevel(null);
+  };
+
   const openAddForm = () => {
     setEditingId(null);
     setName("");
     setSortOrder(String(currentItems.length));
+    if (currentLevel.key === "pyq_subjects") {
+      setSubjectFormUniversityId(selection.universityId);
+      const selectedBranch = hierarchy.pyq_branches.find(
+        (row) => row.id === selection.branchId,
+      );
+      const selectedSemester = hierarchy.pyq_semesters.find(
+        (row) => row.id === selection.semesterId,
+      );
+      setSubjectFormBranchName(selectedBranch?.name || "");
+      setSubjectFormSemesterName(selectedSemester?.name || "");
+    }
     setEditorVisible(true);
   };
 
@@ -294,11 +427,51 @@ export default function AdminPYQScreen({ navigation }) {
     setEditingId(record.id);
     setName(record.name);
     setSortOrder(String(record.sort_order ?? 0));
+    if (currentLevel.key === "pyq_subjects") {
+      const semester = hierarchy.pyq_semesters.find(
+        (row) => row.id === record.semester_id,
+      );
+      const branch = hierarchy.pyq_branches.find(
+        (row) => row.id === semester?.branch_id,
+      );
+      const college = hierarchy.pyq_colleges.find(
+        (row) => row.id === branch?.college_id,
+      );
+      setSubjectFormUniversityId(college?.university_id || null);
+      setSubjectFormBranchName(branch?.name || "");
+      setSubjectFormSemesterName(semester?.name || "");
+      setSelection((current) => ({
+        ...current,
+        universityId: college?.university_id || current.universityId,
+        collegeId: college?.id || null,
+        branchId: branch?.id || null,
+        semesterId: semester?.id || null,
+        subjectId: record.id,
+      }));
+    }
     setEditorVisible(true);
   };
 
   const saveMetadata = async () => {
-    if (levelIndex > 0 && !currentParentId) {
+    const creatingSubjectsAcrossColleges =
+      currentLevel.key === "pyq_subjects" && !editingId;
+    const existingSubject = editingId
+      ? hierarchy.pyq_subjects.find((subject) => subject.id === editingId)
+      : null;
+    const parentId =
+      currentLevel.key === "pyq_subjects"
+        ? existingSubject?.semester_id || currentParentId
+        : currentParentId;
+    if (
+      creatingSubjectsAcrossColleges &&
+      (!subjectFormUniversityId ||
+        !subjectFormSemesterName ||
+        !subjectFormBranchName)
+    ) {
+      setNotice("Choose a university, semester, and branch for this subject.");
+      return;
+    }
+    if (levelIndex > 0 && !parentId && !creatingSubjectsAcrossColleges) {
       setNotice(
         `Select a ${LEVELS[levelIndex - 1].label.toLowerCase()} before managing ${currentLevel.label.toLowerCase()} records.`,
       );
@@ -306,15 +479,64 @@ export default function AdminPYQScreen({ navigation }) {
     }
     setSaving(true);
     try {
-      const saved = await savePyqMetadata(currentLevel.key, {
-        id: editingId,
-        name,
-        sortOrder,
-        parentId: currentParentId,
-      });
+      let saved;
+      let subjectCreationSummary = null;
+      if (creatingSubjectsAcrossColleges) {
+        subjectCreationSummary = await createPyqSubjectsAcrossColleges({
+          universityId: subjectFormUniversityId,
+          branchName: subjectFormBranchName,
+          semesterName: subjectFormSemesterName,
+          name,
+        });
+        saved = subjectCreationSummary.created[0] || null;
+      } else {
+        saved = await savePyqMetadata(currentLevel.key, {
+          id: editingId,
+          name,
+          sortOrder,
+          parentId,
+        });
+      }
       const updatedHierarchy = await fetchPyqHierarchy();
       setHierarchy(updatedHierarchy);
-      if (!editingId) {
+      if (!editingId && currentLevel.key === "pyq_subjects") {
+        const colleges = updatedHierarchy.pyq_colleges.filter(
+          (college) => college.university_id === subjectFormUniversityId,
+        );
+        const collegeIds = new Set(colleges.map((college) => college.id));
+        const matchingBranch = updatedHierarchy.pyq_branches.find(
+          (branch) =>
+            collegeIds.has(branch.college_id) &&
+            branch.name === subjectFormBranchName,
+        );
+        const matchingSemester = updatedHierarchy.pyq_semesters.find(
+          (semester) =>
+            semester.branch_id === matchingBranch?.id &&
+            semester.name === subjectFormSemesterName,
+        );
+        const matchingSubject = updatedHierarchy.pyq_subjects.find(
+          (subject) =>
+            subject.semester_id === matchingSemester?.id &&
+            subject.name.trim().toLowerCase() === name.trim().toLowerCase(),
+        );
+        const matchingCollege = updatedHierarchy.pyq_colleges.find(
+          (college) => college.id === matchingBranch?.college_id,
+        );
+        if (
+          matchingCollege &&
+          matchingBranch &&
+          matchingSemester &&
+          matchingSubject
+        ) {
+          setSelection({
+            universityId: subjectFormUniversityId,
+            collegeId: matchingCollege.id,
+            branchId: matchingBranch.id,
+            semesterId: matchingSemester.id,
+            subjectId: matchingSubject.id,
+          });
+        }
+      } else if (!editingId) {
         const nextSelection = {
           ...selection,
           [SELECTION_KEYS[levelIndex]]: saved.id,
@@ -326,7 +548,11 @@ export default function AdminPYQScreen({ navigation }) {
       setEditingId(null);
       setEditorVisible(false);
       setName("");
-      setNotice(`${currentLevel.label} saved.`);
+      setNotice(
+        subjectCreationSummary
+          ? `Subject added to ${subjectCreationSummary.createdCount} matching semester(s); ${subjectCreationSummary.alreadyExistsCount} already had it.`
+          : `${currentLevel.label} saved.`,
+      );
     } catch (error) {
       setNotice(
         error.message || `Could not save ${currentLevel.label.toLowerCase()}.`,
@@ -427,8 +653,10 @@ export default function AdminPYQScreen({ navigation }) {
   };
 
   const submitPaper = async () => {
-    if (!SELECTION_KEYS.every((key) => selection[key])) {
-      setNotice("Select all five hierarchy records before uploading a paper.");
+    if (!UPLOAD_SELECTION_KEYS.every((key) => uploadSelection[key])) {
+      setNotice(
+        "Select a university, branch, semester, and subject before uploading a paper.",
+      );
       return;
     }
     if (!pickedPdf) {
@@ -438,29 +666,27 @@ export default function AdminPYQScreen({ navigation }) {
     try {
       setSaving(true);
       await uploadPyqPaper({
-        universityId: selection.universityId,
-        collegeId: selection.collegeId,
-        branchId: selection.branchId,
-        semesterId: selection.semesterId,
-        subjectId: selection.subjectId,
+        universityId: uploadSelection.universityId,
+        branchId: uploadSelection.branchId,
+        semesterId: uploadSelection.semesterId,
+        subjectId: uploadSelection.subjectId,
         examYear,
         asset: pickedPdf,
         title: paperTitle,
       });
-      const [updatedHierarchy, updatedPapers] = await Promise.all([
-        fetchPyqHierarchy(),
-        fetchPyqPapers({
-          universityId: selection.universityId,
-          collegeId: selection.collegeId,
-          branchId: selection.branchId,
-          semesterId: selection.semesterId,
-          subjectId: selection.subjectId,
-        }),
-      ]);
+      const updatedHierarchy = await fetchPyqHierarchy();
+      const equivalentSubjectIds = getEquivalentPyqSubjectIds(
+        updatedHierarchy,
+        uploadSelection,
+      );
+      const updatedPapers = await fetchPyqPapers({
+        universityId: uploadSelection.universityId,
+        subjectIds: equivalentSubjectIds,
+      });
       setHierarchy(updatedHierarchy);
       setPapers(
-        updatedPapers.filter(
-          (paper) => paper.subject_id === selection.subjectId,
+        updatedPapers.filter((paper) =>
+          equivalentSubjectIds.includes(paper.subject_id),
         ),
       );
       setPickedPdf(null);
@@ -474,6 +700,48 @@ export default function AdminPYQScreen({ navigation }) {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const removePaper = async (paper) => {
+    const remove = async () => {
+      try {
+        setSaving(true);
+        await deletePyqPaper(paper);
+        const subjectIds = getEquivalentPyqSubjectIds(
+          hierarchy,
+          uploadSelection,
+        );
+        const updatedPapers = await fetchPyqPapers({
+          universityId: uploadSelection.universityId,
+          subjectIds,
+        });
+        setPapers(
+          updatedPapers.filter((row) => subjectIds.includes(row.subject_id)),
+        );
+        setNotice(`Paper for ${paper.exam_year} deleted.`);
+      } catch (error) {
+        setNotice(
+          error.message || "Could not delete the PDF and paper record.",
+        );
+      } finally {
+        setSaving(false);
+      }
+    };
+    if (Platform.OS === "web") {
+      if (
+        window.confirm(`Delete the ${paper.exam_year} paper “${paper.title}”?`)
+      )
+        await remove();
+    } else {
+      Alert.alert(
+        "Delete paper?",
+        `The ${paper.exam_year} PDF and its record will be deleted.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: remove },
+        ],
+      );
     }
   };
 
@@ -502,7 +770,8 @@ export default function AdminPYQScreen({ navigation }) {
             Administrator access required
           </Text>
           <Text style={[styles.helperText, { color: subtleColor }]}>
-            This account does not have the trusted Firebase admin custom claim.
+            This account does not have an administrator role in its Supabase
+            profile.
           </Text>
         </View>
       </SafeAreaView>
@@ -612,10 +881,13 @@ export default function AdminPYQScreen({ navigation }) {
             <TouchableOpacity
               style={[
                 styles.smallPrimaryButton,
-                levelIndex > 0 && !currentParentId && styles.disabledControl,
+                levelIndex > 0 &&
+                  levelIndex !== 4 &&
+                  !currentParentId &&
+                  styles.disabledControl,
               ]}
               onPress={openAddForm}
-              disabled={levelIndex > 0 && !currentParentId}
+              disabled={levelIndex > 0 && levelIndex !== 4 && !currentParentId}
             >
               <Ionicons name="add" size={18} color={COLORS.white} />
               <Text style={styles.smallPrimaryText}>Add</Text>
@@ -670,20 +942,89 @@ export default function AdminPYQScreen({ navigation }) {
                 placeholder={`${currentLevel.label} name`}
                 placeholderTextColor={subtleColor}
               />
-              <Text style={[styles.label, { color: subtleColor }]}>
-                Sort order
-              </Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  { color: textColor, backgroundColor: cardColor, borderColor },
-                ]}
-                value={sortOrder}
-                onChangeText={setSortOrder}
-                keyboardType="numeric"
-                placeholder="0"
-                placeholderTextColor={subtleColor}
-              />
+              {currentLevel.key === "pyq_subjects" &&
+                [
+                  {
+                    label: "University",
+                    id: subjectFormUniversityId,
+                    options: hierarchy.pyq_universities || [],
+                  },
+                  {
+                    label: "Semester",
+                    id: subjectFormSemesterName,
+                    options: subjectSemesterOptions,
+                  },
+                  {
+                    label: "Branch",
+                    id: subjectFormBranchName,
+                    options: subjectFormBranches,
+                  },
+                ].map((field, index) => {
+                  const value = field.options.find(
+                    (option) => option.id === field.id,
+                  );
+                  const disabled =
+                    index === 1
+                      ? !subjectFormUniversityId
+                      : index === 2
+                        ? !subjectFormSemesterName
+                        : false;
+                  return (
+                    <View key={`subject-parent-${field.label}`}>
+                      <Text style={[styles.label, { color: subtleColor }]}>
+                        {field.label}
+                      </Text>
+                      <TouchableOpacity
+                        disabled={disabled}
+                        style={[
+                          styles.selectButton,
+                          { backgroundColor: cardColor, borderColor },
+                          disabled && styles.disabledControl,
+                        ]}
+                        onPress={() => setSubjectFormPickerLevel(index)}
+                      >
+                        <Text
+                          style={[
+                            styles.selectText,
+                            { color: value ? textColor : subtleColor },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {value?.label ||
+                            value?.name ||
+                            `Choose ${field.label.toLowerCase()}`}
+                        </Text>
+                        <Ionicons
+                          name="chevron-down"
+                          size={18}
+                          color={subtleColor}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              {currentLevel.key !== "pyq_subjects" && (
+                <>
+                  <Text style={[styles.label, { color: subtleColor }]}>
+                    Sort order
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        color: textColor,
+                        backgroundColor: cardColor,
+                        borderColor,
+                      },
+                    ]}
+                    value={sortOrder}
+                    onChangeText={setSortOrder}
+                    keyboardType="numeric"
+                    placeholder="0"
+                    placeholderTextColor={subtleColor}
+                  />
+                </>
+              )}
               <View style={styles.formActions}>
                 <TouchableOpacity
                   style={[styles.secondaryButton, { borderColor }]}
@@ -801,14 +1142,50 @@ export default function AdminPYQScreen({ navigation }) {
                 Upload / replace paper
               </Text>
               <Text style={[styles.helperText, { color: subtleColor }]}>
-                One PDF per selected subject and year. Replacing a year updates
-                only that subject.
+                Upload by University, Branch, Semester, and Subject. A paper is
+                visible across colleges with the same course hierarchy.
               </Text>
             </View>
             <View style={styles.countBadge}>
               <Text style={styles.countText}>{papers.length} years</Text>
             </View>
           </View>
+          {UPLOAD_LEVELS.map((level, index) => {
+            const selectedId = uploadSelection[UPLOAD_SELECTION_KEYS[index]];
+            const options = optionsForUploadLevel(index);
+            const selected = options.find((option) => option.id === selectedId);
+            const disabled =
+              index > 0 && !uploadSelection[UPLOAD_SELECTION_KEYS[index - 1]];
+            return (
+              <View key={`upload-${level.key}`} style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: subtleColor }]}>
+                  {level.label}
+                </Text>
+                <TouchableOpacity
+                  disabled={disabled}
+                  style={[
+                    styles.selectButton,
+                    { backgroundColor: bgColor, borderColor },
+                    disabled && styles.disabledControl,
+                  ]}
+                  onPress={() => setUploadPickerLevel(index)}
+                >
+                  <Text
+                    style={[
+                      styles.selectText,
+                      { color: selected ? textColor : subtleColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {selected?.label ||
+                      selected?.name ||
+                      `Select ${level.label.toLowerCase()}`}
+                  </Text>
+                  <Ionicons name="chevron-down" size={18} color={subtleColor} />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
           <Text style={[styles.label, { color: subtleColor }]}>Exam year</Text>
           <TextInput
             style={[
@@ -896,6 +1273,14 @@ export default function AdminPYQScreen({ navigation }) {
               >
                 {paper.exam_year} · {paper.title}
               </Text>
+              <TouchableOpacity
+                onPress={() => removePaper(paper)}
+                style={styles.iconButton}
+                disabled={saving}
+                accessibilityLabel={`Delete ${paper.exam_year} paper`}
+              >
+                <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+              </TouchableOpacity>
             </View>
           ))}
         </View>
@@ -909,6 +1294,38 @@ export default function AdminPYQScreen({ navigation }) {
           selectedId={selection[SELECTION_KEYS[pickerLevel]]}
           onClose={() => setPickerLevel(null)}
           onSelect={(record) => selectHierarchy(pickerLevel, record)}
+          colors={colors}
+        />
+      )}
+      {uploadPickerLevel !== null && (
+        <SelectModal
+          visible
+          title={`Select ${UPLOAD_LEVELS[uploadPickerLevel].label}`}
+          options={optionsForUploadLevel(uploadPickerLevel)}
+          selectedId={uploadSelection[UPLOAD_SELECTION_KEYS[uploadPickerLevel]]}
+          onClose={() => setUploadPickerLevel(null)}
+          onSelect={(record) =>
+            selectUploadHierarchy(uploadPickerLevel, record)
+          }
+          colors={colors}
+        />
+      )}
+      {subjectFormPickerLevel !== null && (
+        <SelectModal
+          visible
+          title={`Choose subject ${["university", "semester", "branch"][subjectFormPickerLevel]}`}
+          options={subjectFormOptions(subjectFormPickerLevel)}
+          selectedId={
+            [
+              subjectFormUniversityId,
+              subjectFormSemesterName,
+              subjectFormBranchName,
+            ][subjectFormPickerLevel]
+          }
+          onClose={() => setSubjectFormPickerLevel(null)}
+          onSelect={(record) =>
+            selectSubjectFormRecord(subjectFormPickerLevel, record)
+          }
           colors={colors}
         />
       )}

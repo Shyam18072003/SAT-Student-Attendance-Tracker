@@ -1,310 +1,211 @@
-import React, { createContext, useState, useEffect, useContext } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { auth, db } from "../config/firebaseConfig";
-import { getIdTokenResult, onAuthStateChanged, signOut } from "firebase/auth";
-import {
-  doc,
-  onSnapshot,
-  setDoc,
-  getDoc,
-  serverTimestamp,
-} from "firebase/firestore";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { isSupabaseConfigured, supabase } from "../config/supabaseConfig";
+import { appendUserActivity } from "../services/userDataService";
 
 export const AuthContext = createContext({});
 
+const isAdminUser = (authUser, profile) =>
+  authUser?.app_metadata?.role === "admin" ||
+  authUser?.app_metadata?.pyq_admin === true ||
+  profile?.role === "admin";
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
   const [isBlocked, setIsBlocked] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [isSimulationMode, setIsSimulationMode] = useState(false);
+  const profileChannelRef = useRef(null);
 
-  // Helper to check if Firebase is configured with real keys
-  const isFirebaseConfigured = () => {
-    try {
-      const config = auth?.app?.options;
-      return config && config.apiKey && config.apiKey !== "PLACEHOLDER_API_KEY";
-    } catch {
-      return false;
+  const refreshProfile = useCallback(async (authUser) => {
+    if (!supabase || !authUser?.id) return;
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select(
+        "id, display_name, phone, avatar_path, role, is_blocked, created_at, updated_at",
+      )
+      .eq("id", authUser.id)
+      .maybeSingle();
+    if (error) {
+      console.warn("Could not load Supabase user profile:", error.message);
+      setProfile(null);
+      setIsBlocked(false);
+      setIsAdmin(isAdminUser(authUser, null));
+      setLoading(false);
+      return;
     }
-  };
+    setProfile(data);
+    setIsBlocked(data?.is_blocked === true);
+    setIsAdmin(isAdminUser(authUser, data));
+    setLoading(false);
+  }, []);
 
-  // Set up Firebase Auth real-time listener if configured
   useEffect(() => {
-    let unsubscribeSnapshot = null;
+    if (!supabase) {
+      setLoading(false);
+      return undefined;
+    }
 
-    // Load any simulated session first
-    const checkSimulatedSession = async () => {
-      try {
-        const simUser = await AsyncStorage.getItem("SAT_simulated_user");
-        if (simUser) {
-          const parsedUser = JSON.parse(simUser);
-          setUser(parsedUser);
-          setIsAdmin(false);
-          setIsSimulationMode(true);
-
-          // Connect real-time Firestore to the simulated user if Firestore is operational
-          if (isFirebaseConfigured()) {
-            setupFirestoreListener(parsedUser.uid);
-          } else {
-            // Simulator fallback check
-            const localBlockStatus = await AsyncStorage.getItem(
-              `SAT_blocked_${parsedUser.uid}`,
-            );
-            setIsBlocked(localBlockStatus === "true");
-            setLoading(false);
-          }
-          return true;
-        }
-      } catch (err) {
-        console.warn("Failed to load simulated session:", err);
+    let mounted = true;
+    const cleanupProfileChannel = () => {
+      if (profileChannelRef.current) {
+        supabase.removeChannel(profileChannelRef.current);
+        profileChannelRef.current = null;
       }
-      return false;
     };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      const authUser = session?.user || null;
+      setUser(authUser);
+      setLoading(Boolean(authUser));
+      cleanupProfileChannel();
 
-    const setupFirestoreListener = (uid) => {
-      if (unsubscribeSnapshot) unsubscribeSnapshot();
-
-      try {
-        const userDocRef = doc(db, "users", uid);
-        unsubscribeSnapshot = onSnapshot(
-          userDocRef,
-          async (docSnap) => {
-            if (docSnap.exists()) {
-              const data = docSnap.data();
-              setIsBlocked(data.isBlocked === true);
-            } else {
-              setIsBlocked(false);
-
-              // If Firebase is configured and user is signed in, register the user document
-              if (isFirebaseConfigured() && auth.currentUser) {
-                try {
-                  const currentFirebaseUser = auth.currentUser;
-                  const displayName =
-                    currentFirebaseUser.displayName ||
-                    currentFirebaseUser.email.split("@")[0];
-
-                  await setDoc(userDocRef, {
-                    username: displayName,
-                    phone: currentFirebaseUser.phoneNumber || "",
-                    isBlocked: false,
-                    role: "student",
-                    createdAt: serverTimestamp(),
-                  });
-                  console.log("Registered first-time user in Firestore:", uid);
-                } catch (registerErr) {
-                  console.warn(
-                    "Failed to auto-register user on snapshot:",
-                    registerErr,
-                  );
-                }
-              }
-            }
-            setLoading(false);
-          },
-          (error) => {
-            console.error("Firestore real-time listener error:", error);
-            setLoading(false);
-          },
-        );
-      } catch (e) {
-        console.error("Failed to setup Firestore listener:", e);
+      if (!authUser) {
+        setProfile(null);
+        setIsBlocked(false);
+        setIsAdmin(false);
         setLoading(false);
-      }
-    };
-
-    const initAuth = async () => {
-      const hasSimSession = await checkSimulatedSession();
-
-      if (!isFirebaseConfigured()) {
-        console.log(
-          "Firebase is running in Simulator Mode (placeholder credentials).",
-        );
-        if (!hasSimSession) {
-          setLoading(false);
-        }
         return;
       }
 
-      // If Firebase is configured, listen to auth state
-      const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
-        if (firebaseUser) {
-          setIsSimulationMode(false);
-          setUser(firebaseUser);
-          try {
-            const token = await getIdTokenResult(firebaseUser);
-            setIsAdmin(
-              token.claims.admin === true ||
-                token.claims.pyq_admin === true ||
-                token.claims.role === "admin",
-            );
-          } catch (error) {
-            console.warn("Could not read administrator claims:", error);
-            setIsAdmin(false);
-          }
-          setupFirestoreListener(firebaseUser.uid);
-        } else {
-          // If no firebase user, and we don't have a simulated user active
-          const simActive = await checkSimulatedSession();
-          if (!simActive) {
-            setUser(null);
-            setIsAdmin(false);
-            setIsBlocked(false);
-            setLoading(false);
-          }
-        }
-      });
-
-      return () => {
-        unsubscribeAuth();
-        if (unsubscribeSnapshot) unsubscribeSnapshot();
-      };
-    };
-
-    initAuth();
+      setIsAdmin(isAdminUser(authUser, null));
+      // Defer network work until after the auth callback releases Supabase's auth lock.
+      setTimeout(() => {
+        if (mounted) refreshProfile(authUser);
+      }, 0);
+      profileChannelRef.current = supabase
+        .channel(`profile:${authUser.id}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "user_profiles",
+            filter: `id=eq.${authUser.id}`,
+          },
+          () => refreshProfile(authUser),
+        )
+        .subscribe();
+    });
 
     return () => {
-      if (unsubscribeSnapshot) unsubscribeSnapshot();
+      mounted = false;
+      subscription.unsubscribe();
+      cleanupProfileChannel();
     };
+  }, [refreshProfile]);
+
+  const login = useCallback(async (email, password) => {
+    if (!supabase || !isSupabaseConfigured) {
+      throw new Error(
+        "Supabase is not configured. Add the project URL and publishable key to .env, then restart Expo.",
+      );
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) throw error;
+    if (data.user) {
+      try {
+        await appendUserActivity(data.user.id, "sign_in");
+      } catch (activityError) {
+        console.warn(
+          "Login succeeded, but activity logging failed:",
+          activityError.message,
+        );
+      }
+    }
+    return data;
   }, []);
 
-  // Custom function to create user document in Firestore on first login
-  const handleUserRegistration = async (uid, username, phone) => {
-    if (!isFirebaseConfigured()) {
-      console.log(
-        "Skipping Firestore registration: placeholder credentials in use.",
+  const signup = useCallback(async ({ email, password, displayName }) => {
+    if (!supabase || !isSupabaseConfigured) {
+      throw new Error(
+        "Supabase is not configured. Add the project URL and publishable key to .env, then restart Expo.",
       );
-      return;
     }
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { display_name: displayName.trim() } },
+    });
+    if (error) throw error;
+    return { ...data, requiresEmailConfirmation: !data.session };
+  }, []);
 
-    try {
-      const userDocRef = doc(db, "users", uid);
-      const userSnap = await getDoc(userDocRef);
+  const updateUserProfile = useCallback(
+    async (displayName) => {
+      if (!supabase || !user?.id)
+        throw new Error("Sign in before updating your profile.");
+      const cleanName = String(displayName || "").trim();
+      if (!cleanName) throw new Error("Profile name cannot be empty.");
+      const { data, error } = await supabase
+        .from("user_profiles")
+        .update({ display_name: cleanName })
+        .eq("id", user.id)
+        .select(
+          "id, display_name, phone, avatar_path, role, is_blocked, created_at, updated_at",
+        )
+        .single();
+      if (error)
+        throw new Error(
+          error.message || "Could not update your Supabase profile.",
+        );
+      setProfile(data);
+      setIsBlocked(data.is_blocked === true);
+      setIsAdmin(isAdminUser(user, data));
+      return data;
+    },
+    [user],
+  );
 
-      if (!userSnap.exists()) {
-        // Create user document with defaults
-        await setDoc(userDocRef, {
-          username: username || "Student User",
-          phone: phone || "",
-          isBlocked: false,
-          role: "student",
-          createdAt: serverTimestamp(),
-        });
-        console.log("New user document created in Firestore for UID:", uid);
-      } else {
-        console.log("User document already exists in Firestore for UID:", uid);
-      }
-    } catch (error) {
-      console.error("Error checking/creating user in Firestore:", error);
-    }
-  };
-
-  // Simulated Login helper (for development & validation)
-  const loginSimulated = async (username, phone) => {
-    setLoading(true);
-    const mockUid = `sim_${Date.now()}`;
-    const mockUser = {
-      uid: mockUid,
-      displayName: username,
-      phoneNumber: phone,
-      isAnonymous: false,
-    };
-
-    try {
-      await AsyncStorage.setItem(
-        "SAT_simulated_user",
-        JSON.stringify(mockUser),
-      );
-      setUser(mockUser);
-      setIsAdmin(false);
-      setIsSimulationMode(true);
-
-      // Attempt register user in Firestore if Firebase config is ready
-      if (isFirebaseConfigured()) {
-        await handleUserRegistration(mockUid, username, phone);
-        // Start listening
-        const userDocRef = doc(db, "users", mockUid);
-        onSnapshot(userDocRef, (docSnap) => {
-          if (docSnap.exists()) {
-            setIsBlocked(docSnap.data().isBlocked === true);
-          }
-        });
-      } else {
-        setIsBlocked(false);
-      }
-    } catch (err) {
-      console.error("Simulation login failed:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Standard Login Action
-  const loginWithFirebaseUser = async (firebaseUser, username, phone) => {
-    setLoading(true);
-    setUser(firebaseUser);
-    setIsSimulationMode(false);
-
-    // Register user in Firestore
-    await handleUserRegistration(firebaseUser.uid, username, phone);
-    setLoading(false);
-  };
-
-  // Logout action
-  const logout = async () => {
+  const logout = useCallback(async () => {
+    if (!supabase) return;
     setLoading(true);
     try {
-      if (isFirebaseConfigured()) {
-        await signOut(auth);
-      }
-      await AsyncStorage.removeItem("SAT_simulated_user");
-      setUser(null);
-      setIsAdmin(false);
-      setIsBlocked(false);
-    } catch (error) {
-      console.error("Logout error:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Dynamic status update helper for local simulations (e.g. debugging block screens locally)
-  const setSimulatedBlockStatus = async (status) => {
-    if (user && isSimulationMode) {
-      setIsBlocked(status);
-      await AsyncStorage.setItem(
-        `SAT_blocked_${user.uid}`,
-        status ? "true" : "false",
-      );
-
-      // Update Firestore if online
-      if (isFirebaseConfigured()) {
+      const {
+        data: { user: activeUser },
+      } = await supabase.auth.getUser();
+      if (activeUser) {
         try {
-          const userDocRef = doc(db, "users", user.uid);
-          await setDoc(userDocRef, { isBlocked: status }, { merge: true });
-        } catch (e) {
-          console.error(
-            "Failed to sync simulated block status to Firestore:",
-            e,
+          await appendUserActivity(activeUser.id, "sign_out");
+        } catch (activityError) {
+          console.warn(
+            "Could not record sign-out activity:",
+            activityError.message,
           );
         }
       }
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        profile,
         isBlocked,
         isAdmin,
         loading,
-        isSimulationMode,
-        loginSimulated,
-        loginWithFirebaseUser,
+        login,
+        signup,
+        updateUserProfile,
         logout,
-        setSimulatedBlockStatus,
-        isFirebaseConfigured: isFirebaseConfigured(),
+        isSupabaseConfigured,
       }}
     >
       {children}

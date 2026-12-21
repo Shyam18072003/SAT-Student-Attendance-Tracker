@@ -1,8 +1,7 @@
 import { Platform } from "react-native";
-import { auth } from "../config/firebaseConfig";
 import { isSupabaseConfigured, supabase } from "../config/supabaseConfig";
 
-export const PYQ_BUCKET = "papers";
+export const PYQ_BUCKET = "pyq-pdfs";
 
 const HIERARCHY_TABLES = [
   "pyq_universities",
@@ -34,33 +33,50 @@ const throwIfError = ({ data, error }) => {
   return data;
 };
 
+async function fetchAllRows(buildQuery, pageSize = 1000) {
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await buildQuery().range(
+      offset,
+      offset + pageSize - 1,
+    );
+    const page = throwIfError({ data, error }) || [];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+}
+
 export async function fetchPyqHierarchy() {
   const client = requireClient();
-  const results = await Promise.all(
-    HIERARCHY_TABLES.map((table) =>
-      client
-        .from(table)
-        .select("*")
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true }),
-    ),
+  const rows = await Promise.all(
+    HIERARCHY_TABLES.map(async (table) => {
+      const pageSize = 1000;
+      const allRows = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await client
+          .from(table)
+          .select("*")
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        const page = throwIfError({ data, error }) || [];
+        allRows.push(...page);
+        if (page.length < pageSize) break;
+      }
+      return allRows;
+    }),
   );
-  const rows = results.map(throwIfError);
   return Object.fromEntries(
     HIERARCHY_TABLES.map((table, index) => [table, rows[index] || []]),
   );
 }
 
-export async function fetchPyqPapers({
-  universityId,
-  collegeId,
-  branchId,
-  semesterId,
-  subjectId,
-}) {
-  if (
-    ![universityId, collegeId, branchId, semesterId, subjectId].every(Boolean)
-  ) {
+export async function fetchPyqPapers({ universityId, subjectId, subjectIds }) {
+  const matchingSubjectIds = [
+    ...new Set(subjectIds || (subjectId ? [subjectId] : [])),
+  ];
+  if (!universityId || matchingSubjectIds.length === 0) {
     return [];
   }
 
@@ -68,13 +84,58 @@ export async function fetchPyqPapers({
   const { data, error } = await client
     .from("pyq_papers")
     .select("*")
-    .eq("subject_id", subjectId)
     .eq("university_id", universityId)
-    .eq("college_id", collegeId)
-    .eq("branch_id", branchId)
-    .eq("semester_id", semesterId)
+    .in("subject_id", matchingSubjectIds)
     .order("exam_year", { ascending: false });
   return throwIfError({ data, error }) || [];
+}
+
+export function getEquivalentPyqSubjectIds(
+  hierarchy,
+  { universityId, branchId, semesterId, subjectId },
+) {
+  if (!universityId || !branchId || !semesterId || !subjectId) return [];
+  const selectedBranch = (hierarchy.pyq_branches || []).find(
+    (row) => row.id === branchId,
+  );
+  const selectedSemester = (hierarchy.pyq_semesters || []).find(
+    (row) => row.id === semesterId,
+  );
+  const selectedSubject = (hierarchy.pyq_subjects || []).find(
+    (row) => row.id === subjectId,
+  );
+  if (!selectedBranch || !selectedSemester || !selectedSubject) return [];
+
+  const collegeIds = new Set(
+    (hierarchy.pyq_colleges || [])
+      .filter((college) => college.university_id === universityId)
+      .map((college) => college.id),
+  );
+  const equivalentBranchIds = new Set(
+    (hierarchy.pyq_branches || [])
+      .filter(
+        (branch) =>
+          collegeIds.has(branch.college_id) &&
+          branch.name === selectedBranch.name,
+      )
+      .map((branch) => branch.id),
+  );
+  const equivalentSemesterIds = new Set(
+    (hierarchy.pyq_semesters || [])
+      .filter(
+        (semester) =>
+          equivalentBranchIds.has(semester.branch_id) &&
+          semester.name === selectedSemester.name,
+      )
+      .map((semester) => semester.id),
+  );
+  return (hierarchy.pyq_subjects || [])
+    .filter(
+      (subject) =>
+        equivalentSemesterIds.has(subject.semester_id) &&
+        subject.name === selectedSubject.name,
+    )
+    .map((subject) => subject.id);
 }
 
 export async function savePyqMetadata(
@@ -105,6 +166,113 @@ export async function savePyqMetadata(
   return throwIfError({ data, error });
 }
 
+export async function createPyqSubjectsAcrossColleges({
+  universityId,
+  branchName,
+  semesterName,
+  name,
+}) {
+  const cleanName = String(name || "").trim();
+  const cleanBranchName = String(branchName || "").trim();
+  const cleanSemesterName = String(semesterName || "").trim();
+  if (!universityId || !cleanBranchName || !cleanSemesterName || !cleanName) {
+    throw new Error(
+      "Choose a university, semester, branch, and enter a subject name.",
+    );
+  }
+  if (!/^Semester [1-8]$/.test(cleanSemesterName)) {
+    throw new Error("Choose a semester from Semester 1 through Semester 8.");
+  }
+
+  const client = requireClient();
+  const colleges = await fetchAllRows(() =>
+    client.from("pyq_colleges").select("id").eq("university_id", universityId),
+  );
+  const collegeIds = (colleges || []).map((row) => row.id);
+  if (collegeIds.length === 0)
+    throw new Error("The selected university has no colleges yet.");
+
+  const branches = await fetchAllRows(() =>
+    client
+      .from("pyq_branches")
+      .select("id")
+      .in("college_id", collegeIds)
+      .eq("name", cleanBranchName),
+  );
+  const branchIds = (branches || []).map((row) => row.id);
+  if (branchIds.length === 0)
+    throw new Error("No colleges under this university have that branch.");
+
+  const semesters = await fetchAllRows(() =>
+    client
+      .from("pyq_semesters")
+      .select("id")
+      .in("branch_id", branchIds)
+      .eq("name", cleanSemesterName),
+  );
+  const semesterIds = [...new Set((semesters || []).map((row) => row.id))];
+  if (semesterIds.length === 0)
+    throw new Error(
+      "No matching semester rows exist under that university and branch.",
+    );
+
+  const existingSubjects = await fetchAllRows(() =>
+    client
+      .from("pyq_subjects")
+      .select("semester_id, name, sort_order")
+      .in("semester_id", semesterIds),
+  );
+
+  const bySemester = new Map(semesterIds.map((id) => [id, []]));
+  (existingSubjects || []).forEach((subject) => {
+    if (bySemester.has(subject.semester_id))
+      bySemester.get(subject.semester_id).push(subject);
+  });
+  const inserts = [];
+  let alreadyExists = 0;
+  bySemester.forEach((subjects, semesterId) => {
+    if (
+      subjects.some(
+        (subject) =>
+          subject.name.trim().toLocaleLowerCase() ===
+          cleanName.toLocaleLowerCase(),
+      )
+    ) {
+      alreadyExists += 1;
+      return;
+    }
+    const maxSortOrder = subjects.reduce(
+      (max, subject) => Math.max(max, Number(subject.sort_order) || 0),
+      0,
+    );
+    inserts.push({
+      semester_id: semesterId,
+      name: cleanName,
+      sort_order: maxSortOrder + 1,
+    });
+  });
+
+  let created = [];
+  if (inserts.length > 0) {
+    const { data, error } = await client
+      .from("pyq_subjects")
+      .insert(inserts)
+      .select();
+    if (error)
+      throw new Error(
+        error.message ||
+          "Could not create subjects for the matching semesters.",
+      );
+    created = data || [];
+  }
+  return {
+    created,
+    createdCount: created.length,
+    alreadyExistsCount: alreadyExists,
+    targetSemesterCount: semesterIds.length,
+  };
+}
+
 export async function deletePyqMetadata(table, id) {
   if (!HIERARCHY_TABLES.includes(table) || !id)
     throw new Error("A valid PYQ item is required.");
@@ -126,7 +294,7 @@ export async function setPyqSortOrder(table, id, sortOrder) {
 
 export async function uploadPyqPaper({
   universityId,
-  collegeId,
+  collegeId = null,
   branchId,
   semesterId,
   subjectId,
@@ -134,11 +302,9 @@ export async function uploadPyqPaper({
   asset,
   title,
 }) {
-  if (
-    ![universityId, collegeId, branchId, semesterId, subjectId].every(Boolean)
-  ) {
+  if (![universityId, branchId, semesterId, subjectId].every(Boolean)) {
     throw new Error(
-      "Select a university, college, branch, semester, and subject before uploading.",
+      "Select a university, branch, semester, and subject before uploading.",
     );
   }
   const year = Number(examYear);
@@ -156,7 +322,10 @@ export async function uploadPyqPaper({
   }
 
   const client = requireClient();
-  const storagePath = `${universityId}/${collegeId}/${branchId}/${semesterId}/${subjectId}/${year}.pdf`;
+  const {
+    data: { user: uploader },
+  } = await client.auth.getUser();
+  const storagePath = `${universityId}/${branchId}/${semesterId}/${subjectId}/${year}.pdf`;
   let body;
   try {
     if (asset.file) {
@@ -200,9 +369,10 @@ export async function uploadPyqPaper({
       `Question Paper ${year}`,
     file_name: originalName,
     storage_path: storagePath,
+    storage_bucket: PYQ_BUCKET,
     file_url: publicUrlData.publicUrl,
     file_size: Number.isFinite(Number(asset.size)) ? Number(asset.size) : null,
-    uploaded_by: auth.currentUser?.uid || null,
+    uploaded_by: uploader?.id || null,
   };
 
   const { data, error } = await client
@@ -224,7 +394,7 @@ export async function deletePyqPaper(paper) {
     throw new Error(rowError.message || "Could not delete the paper record.");
   if (paper.storage_path) {
     const { error: storageError } = await client.storage
-      .from(PYQ_BUCKET)
+      .from(paper.storage_bucket || "papers")
       .remove([paper.storage_path]);
     if (storageError)
       throw new Error(
@@ -236,15 +406,24 @@ export async function deletePyqPaper(paper) {
 export function subscribeToPyqChanges(onChange) {
   const client = requireClient();
   const channel = client.channel("pyq-vault-live-updates");
+  let refreshTimer = null;
+  const scheduleRefresh = () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      onChange();
+    }, 120);
+  };
   [...HIERARCHY_TABLES, "pyq_papers"].forEach((table) => {
     channel.on(
       "postgres_changes",
       { event: "*", schema: "public", table },
-      onChange,
+      scheduleRefresh,
     );
   });
   channel.subscribe();
   return () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
     client.removeChannel(channel);
   };
 }

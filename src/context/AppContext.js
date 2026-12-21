@@ -1,18 +1,38 @@
-import React, { createContext, useState, useEffect } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import React, { createContext, useState, useEffect } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
 
 export const AppContext = createContext();
 
-// Setup Notification Handler
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+// Expo Go on Android does not provide the remote-push native module. Load the
+// notifications package only in a development/production app binary. The app
+// uses local scheduled reminders; those remain enabled in custom builds.
+const canUseNotifications =
+  Platform.OS !== "web" && Constants.appOwnership !== "expo";
+let notificationsModulePromise;
+
+const getNotifications = async () => {
+  if (!canUseNotifications) return null;
+  if (!notificationsModulePromise) {
+    notificationsModulePromise = import("expo-notifications")
+      .then((notifications) => {
+        notifications.setNotificationHandler({
+          handleNotification: async () => ({
+            shouldShowAlert: true,
+            shouldPlaySound: true,
+            shouldSetBadge: false,
+          }),
+        });
+        return notifications;
+      })
+      .catch((error) => {
+        notificationsModulePromise = undefined;
+        throw error;
+      });
+  }
+  return notificationsModulePromise;
+};
 
 const DEFAULT_SUBJECTS = [];
 
@@ -29,12 +49,12 @@ const DEFAULT_WEEKDAY_ROUTINE = {
 const DEFAULT_TEACHERS = [];
 
 const STICKY_NOTE_COLORS = [
-  '#FEF08A', // soft yellow
-  '#BFDBFE', // soft blue
-  '#BBF7D0', // soft green
-  '#FBCFE8', // soft pink
-  '#E9D5FF', // soft purple
-  '#FED7AA', // soft orange
+  "#FEF08A", // soft yellow
+  "#BFDBFE", // soft blue
+  "#BBF7D0", // soft green
+  "#FBCFE8", // soft pink
+  "#E9D5FF", // soft purple
+  "#FED7AA", // soft orange
 ];
 
 export function AppProvider({ children }) {
@@ -42,12 +62,16 @@ export function AppProvider({ children }) {
   const [routineImage, setRoutineImage] = useState(null);
   const [isWeekDayView, setIsWeekDayView] = useState(false);
   const [weekdayRoutine, setWeekdayRoutine] = useState(DEFAULT_WEEKDAY_ROUTINE);
-  const [gameScores, setGameScores] = useState({ playerX: 0, draws: 0, playerO: 0 });
+  const [gameScores, setGameScores] = useState({
+    playerX: 0,
+    draws: 0,
+    playerO: 0,
+  });
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Profile management states
-  const [userName, setUserName] = useState('Shyam Kumar Mishra');
+  const [userName, setUserName] = useState("Shyam Kumar Mishra");
   const [userAvatar, setUserAvatar] = useState(null);
 
   // Settings: Dark Mode
@@ -63,32 +87,38 @@ export function AppProvider({ children }) {
   const [tasks, setTasks] = useState([]);
 
   // College Header Info State
-  const [collegeName, setCollegeName] = useState('GEC Kishanganj');
+  const [collegeName, setCollegeName] = useState("GEC Kishanganj");
   const [collegeLogo, setCollegeLogo] = useState(null);
 
   // Load state from AsyncStorage on startup
   useEffect(() => {
     async function loadData() {
       try {
-        const storedSubjects = await AsyncStorage.getItem('SAT_subjects');
-        const storedRoutineImage = await AsyncStorage.getItem('SAT_routineImage');
-        const storedIsWeekDayView = await AsyncStorage.getItem('SAT_isWeekDayView');
-        const storedGameScores = await AsyncStorage.getItem('SAT_gameScores');
-        const storedUserName = await AsyncStorage.getItem('SAT_userName');
-        const storedUserAvatar = await AsyncStorage.getItem('SAT_userAvatar');
-        const storedDarkMode = await AsyncStorage.getItem('SAT_darkMode');
-        const storedTeachers = await AsyncStorage.getItem('SAT_teachers');
-        const storedWeekdayRoutine = await AsyncStorage.getItem('SAT_weekdayRoutine');
-        const storedStickyNotes = await AsyncStorage.getItem('SAT_stickyNotes');
-        const storedTasks = await AsyncStorage.getItem('SAT_tasks');
-        const storedCollegeName = await AsyncStorage.getItem('SAT_collegeName');
-        const storedCollegeLogo = await AsyncStorage.getItem('SAT_collegeLogo');
+        const storedSubjects = await AsyncStorage.getItem("SAT_subjects");
+        const storedRoutineImage =
+          await AsyncStorage.getItem("SAT_routineImage");
+        const storedIsWeekDayView =
+          await AsyncStorage.getItem("SAT_isWeekDayView");
+        const storedGameScores = await AsyncStorage.getItem("SAT_gameScores");
+        const storedUserName = await AsyncStorage.getItem("SAT_userName");
+        const storedUserAvatar = await AsyncStorage.getItem("SAT_userAvatar");
+        const storedDarkMode = await AsyncStorage.getItem("SAT_darkMode");
+        const storedTeachers = await AsyncStorage.getItem("SAT_teachers");
+        const storedWeekdayRoutine =
+          await AsyncStorage.getItem("SAT_weekdayRoutine");
+        const storedStickyNotes = await AsyncStorage.getItem("SAT_stickyNotes");
+        const storedTasks = await AsyncStorage.getItem("SAT_tasks");
+        const storedCollegeName = await AsyncStorage.getItem("SAT_collegeName");
+        const storedCollegeLogo = await AsyncStorage.getItem("SAT_collegeLogo");
 
         if (storedSubjects !== null) {
           setSubjects(JSON.parse(storedSubjects));
         } else {
           setSubjects(DEFAULT_SUBJECTS);
-          await AsyncStorage.setItem('SAT_subjects', JSON.stringify(DEFAULT_SUBJECTS));
+          await AsyncStorage.setItem(
+            "SAT_subjects",
+            JSON.stringify(DEFAULT_SUBJECTS),
+          );
         }
 
         if (storedRoutineImage !== null) {
@@ -119,14 +149,20 @@ export function AppProvider({ children }) {
           setTeacherContacts(JSON.parse(storedTeachers));
         } else {
           setTeacherContacts(DEFAULT_TEACHERS);
-          await AsyncStorage.setItem('SAT_teachers', JSON.stringify(DEFAULT_TEACHERS));
+          await AsyncStorage.setItem(
+            "SAT_teachers",
+            JSON.stringify(DEFAULT_TEACHERS),
+          );
         }
 
         if (storedWeekdayRoutine !== null) {
           setWeekdayRoutine(JSON.parse(storedWeekdayRoutine));
         } else {
           setWeekdayRoutine(DEFAULT_WEEKDAY_ROUTINE);
-          await AsyncStorage.setItem('SAT_weekdayRoutine', JSON.stringify(DEFAULT_WEEKDAY_ROUTINE));
+          await AsyncStorage.setItem(
+            "SAT_weekdayRoutine",
+            JSON.stringify(DEFAULT_WEEKDAY_ROUTINE),
+          );
         }
 
         if (storedStickyNotes !== null) {
@@ -145,7 +181,7 @@ export function AppProvider({ children }) {
           setCollegeLogo(storedCollegeLogo);
         }
       } catch (error) {
-        console.error('Failed to load storage data:', error);
+        console.error("Failed to load storage data:", error);
       } finally {
         setLoading(false);
       }
@@ -157,26 +193,29 @@ export function AppProvider({ children }) {
 
   // Request notifications permissions
   const requestNotificationPermissions = async () => {
-    if (Platform.OS === 'web') return;
     try {
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      const Notifications = await getNotifications();
+      if (!Notifications) return;
+      const { status: existingStatus } =
+        await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
-      if (existingStatus !== 'granted') {
+      if (existingStatus !== "granted") {
         const { status } = await Notifications.requestPermissionsAsync();
         finalStatus = status;
       }
-      if (finalStatus !== 'granted') {
-        console.log('Failed to get push token for notification!');
+      if (finalStatus !== "granted") {
+        console.log("Failed to get push token for notification!");
       }
     } catch (e) {
-      console.log('Error requesting notification permissions:', e);
+      console.log("Error requesting notification permissions:", e);
     }
   };
 
-  // Helper to schedule 6:00 AM push notifications for classes
+  // Helper to schedule 6:00 AM local notifications for classes.
   const rescheduleAll6AMNotifications = async (routine) => {
-    if (Platform.OS === 'web') return;
     try {
+      const Notifications = await getNotifications();
+      if (!Notifications) return;
       // 1. Cancel all existing notifications
       await Notifications.cancelAllScheduledNotificationsAsync();
 
@@ -199,8 +238,10 @@ export function AppProvider({ children }) {
 
         // Construct notification text body dynamically listing classes
         const classStrings = classes
-          .map((c) => `- ${c.subject} by ${c.teacher || 'Teacher'} at ${c.time}`)
-          .join('\n');
+          .map(
+            (c) => `- ${c.subject} by ${c.teacher || "Teacher"} at ${c.time}`,
+          )
+          .join("\n");
 
         // Schedule weekly repeating notification at 6:00 AM
         await Notifications.scheduleNotificationAsync({
@@ -217,9 +258,11 @@ export function AppProvider({ children }) {
           },
         });
       }
-      console.log('Rescheduled weekly 6:00 AM class notifications successfully.');
+      console.log(
+        "Rescheduled weekly 6:00 AM class notifications successfully.",
+      );
     } catch (error) {
-      console.error('Error rescheduling 6:00 AM class notifications:', error);
+      console.error("Error rescheduling 6:00 AM class notifications:", error);
     }
   };
 
@@ -227,7 +270,7 @@ export function AppProvider({ children }) {
   const saveSubjects = async (newSubjects) => {
     setSubjects(newSubjects);
     try {
-      await AsyncStorage.setItem('SAT_subjects', JSON.stringify(newSubjects));
+      await AsyncStorage.setItem("SAT_subjects", JSON.stringify(newSubjects));
     } catch (e) {
       console.error(e);
     }
@@ -237,9 +280,9 @@ export function AppProvider({ children }) {
     setRoutineImage(uri);
     try {
       if (uri) {
-        await AsyncStorage.setItem('SAT_routineImage', uri);
+        await AsyncStorage.setItem("SAT_routineImage", uri);
       } else {
-        await AsyncStorage.removeItem('SAT_routineImage');
+        await AsyncStorage.removeItem("SAT_routineImage");
       }
     } catch (e) {
       console.error(e);
@@ -249,7 +292,7 @@ export function AppProvider({ children }) {
   const saveIsWeekDayView = async (value) => {
     setIsWeekDayView(value);
     try {
-      await AsyncStorage.setItem('SAT_isWeekDayView', JSON.stringify(value));
+      await AsyncStorage.setItem("SAT_isWeekDayView", JSON.stringify(value));
     } catch (e) {
       console.error(e);
     }
@@ -258,14 +301,22 @@ export function AppProvider({ children }) {
   const saveGameScores = async (scores) => {
     setGameScores(scores);
     try {
-      await AsyncStorage.setItem('SAT_gameScores', JSON.stringify(scores));
+      await AsyncStorage.setItem("SAT_gameScores", JSON.stringify(scores));
     } catch (e) {
       console.error(e);
     }
   };
 
   // State mutation actions using functional setState
-  const addSubject = async (name, attended = 0, missed = 0, requiredPercentage = 75, notificationsEnabled = false, category = 'Theory', teacherName = '') => {
+  const addSubject = async (
+    name,
+    attended = 0,
+    missed = 0,
+    requiredPercentage = 75,
+    notificationsEnabled = false,
+    category = "Theory",
+    teacherName = "",
+  ) => {
     const newSubject = {
       id: Date.now().toString(),
       name,
@@ -280,8 +331,8 @@ export function AppProvider({ children }) {
     };
     setSubjects((prev) => {
       const updated = [...prev, newSubject];
-      AsyncStorage.setItem('SAT_subjects', JSON.stringify(updated)).catch((e) =>
-        console.error('AsyncStorage add error:', e)
+      AsyncStorage.setItem("SAT_subjects", JSON.stringify(updated)).catch((e) =>
+        console.error("AsyncStorage add error:", e),
       );
       return updated;
     });
@@ -290,8 +341,8 @@ export function AppProvider({ children }) {
   const deleteSubject = async (id) => {
     setSubjects((prev) => {
       const updated = prev.filter((s) => s.id !== id);
-      AsyncStorage.setItem('SAT_subjects', JSON.stringify(updated)).catch((e) =>
-        console.error('AsyncStorage delete error:', e)
+      AsyncStorage.setItem("SAT_subjects", JSON.stringify(updated)).catch((e) =>
+        console.error("AsyncStorage delete error:", e),
       );
       return updated;
     });
@@ -309,8 +360,8 @@ export function AppProvider({ children }) {
         }
         return subject;
       });
-      AsyncStorage.setItem('SAT_subjects', JSON.stringify(updated)).catch((e) =>
-        console.error('AsyncStorage update error:', e)
+      AsyncStorage.setItem("SAT_subjects", JSON.stringify(updated)).catch((e) =>
+        console.error("AsyncStorage update error:", e),
       );
       return updated;
     });
@@ -321,9 +372,9 @@ export function AppProvider({ children }) {
       const updated = prev.map((subject) => {
         if (subject.id === id) {
           let value = subject[field];
-          if (operation === '+') {
+          if (operation === "+") {
             value += 1;
-          } else if (operation === '-') {
+          } else if (operation === "-") {
             value = Math.max(0, value - 1);
           }
           return {
@@ -334,8 +385,8 @@ export function AppProvider({ children }) {
         }
         return subject;
       });
-      AsyncStorage.setItem('SAT_subjects', JSON.stringify(updated)).catch((e) =>
-        console.error('AsyncStorage attendance change error:', e)
+      AsyncStorage.setItem("SAT_subjects", JSON.stringify(updated)).catch((e) =>
+        console.error("AsyncStorage attendance change error:", e),
       );
       return updated;
     });
@@ -353,18 +404,18 @@ export function AppProvider({ children }) {
 
           // Sequence: Present -> Absent -> Mixed -> Off-day -> Clear
           if (!currentStatus) {
-            nextStatus = 'Present';
+            nextStatus = "Present";
             attendedDiff = 1;
-          } else if (currentStatus === 'Present') {
-            nextStatus = 'Absent';
+          } else if (currentStatus === "Present") {
+            nextStatus = "Absent";
             attendedDiff = -1;
             missedDiff = 1;
-          } else if (currentStatus === 'Absent') {
-            nextStatus = 'Mixed';
+          } else if (currentStatus === "Absent") {
+            nextStatus = "Mixed";
             missedDiff = -1;
-          } else if (currentStatus === 'Mixed') {
-            nextStatus = 'Off-day';
-          } else if (currentStatus === 'Off-day') {
+          } else if (currentStatus === "Mixed") {
+            nextStatus = "Off-day";
+          } else if (currentStatus === "Off-day") {
             nextStatus = null; // Clear from log
           }
 
@@ -384,8 +435,8 @@ export function AppProvider({ children }) {
         }
         return subject;
       });
-      AsyncStorage.setItem('SAT_subjects', JSON.stringify(updated)).catch((e) =>
-        console.error('AsyncStorage cycle date status error:', e)
+      AsyncStorage.setItem("SAT_subjects", JSON.stringify(updated)).catch((e) =>
+        console.error("AsyncStorage cycle date status error:", e),
       );
       return updated;
     });
@@ -393,13 +444,13 @@ export function AppProvider({ children }) {
 
   const incrementScore = async (winner) => {
     let updatedScores = { ...gameScores };
-    if (winner === 'X') {
+    if (winner === "X") {
       updatedScores.playerX += 1;
-    } else if (winner === 'O') {
+    } else if (winner === "O") {
       updatedScores.playerO += 1;
-    } else if (winner === 'draw') {
+    } else if (winner === "draw") {
       updatedScores.draws += 1;
-    } else if (winner === 'reset_all') {
+    } else if (winner === "reset_all") {
       updatedScores = { playerX: 0, draws: 0, playerO: 0 };
     }
     await saveGameScores(updatedScores);
@@ -409,14 +460,14 @@ export function AppProvider({ children }) {
     setUserName(name);
     setUserAvatar(avatarUri);
     try {
-      await AsyncStorage.setItem('SAT_userName', name);
+      await AsyncStorage.setItem("SAT_userName", name);
       if (avatarUri) {
-        await AsyncStorage.setItem('SAT_userAvatar', avatarUri);
+        await AsyncStorage.setItem("SAT_userAvatar", avatarUri);
       } else {
-        await AsyncStorage.removeItem('SAT_userAvatar');
+        await AsyncStorage.removeItem("SAT_userAvatar");
       }
     } catch (e) {
-      console.error('AsyncStorage profile save error:', e);
+      console.error("AsyncStorage profile save error:", e);
     }
   };
 
@@ -424,7 +475,7 @@ export function AppProvider({ children }) {
     const nextVal = !isDarkMode;
     setIsDarkMode(nextVal);
     try {
-      await AsyncStorage.setItem('SAT_darkMode', JSON.stringify(nextVal));
+      await AsyncStorage.setItem("SAT_darkMode", JSON.stringify(nextVal));
     } catch (e) {
       console.error(e);
     }
@@ -435,15 +486,21 @@ export function AppProvider({ children }) {
     const newTeacher = { id: Date.now().toString(), name, position, phone };
     setTeacherContacts((prev) => {
       const updated = [...prev, newTeacher];
-      AsyncStorage.setItem('SAT_teachers', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_teachers", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
 
   const updateTeacherContact = async (id, name, position, phone) => {
     setTeacherContacts((prev) => {
-      const updated = prev.map((t) => (t.id === id ? { ...t, name, position, phone } : t));
-      AsyncStorage.setItem('SAT_teachers', JSON.stringify(updated)).catch((e) => console.error(e));
+      const updated = prev.map((t) =>
+        t.id === id ? { ...t, name, position, phone } : t,
+      );
+      AsyncStorage.setItem("SAT_teachers", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
@@ -451,7 +508,9 @@ export function AppProvider({ children }) {
   const deleteTeacherContact = async (id) => {
     setTeacherContacts((prev) => {
       const updated = prev.filter((t) => t.id !== id);
-      AsyncStorage.setItem('SAT_teachers', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_teachers", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
@@ -465,7 +524,9 @@ export function AppProvider({ children }) {
         ...prev,
         [day]: [...dayClasses, newClass],
       };
-      AsyncStorage.setItem('SAT_weekdayRoutine', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_weekdayRoutine", JSON.stringify(updated)).catch(
+        (e) => console.error(e),
+      );
       rescheduleAll6AMNotifications(updated);
       return updated;
     });
@@ -478,7 +539,9 @@ export function AppProvider({ children }) {
         ...prev,
         [day]: dayClasses.filter((c) => c.id !== classId),
       };
-      AsyncStorage.setItem('SAT_weekdayRoutine', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_weekdayRoutine", JSON.stringify(updated)).catch(
+        (e) => console.error(e),
+      );
       rescheduleAll6AMNotifications(updated);
       return updated;
     });
@@ -489,9 +552,13 @@ export function AppProvider({ children }) {
       const dayClasses = prev[day] || [];
       const updated = {
         ...prev,
-        [day]: dayClasses.map((c) => (c.id === classId ? { ...c, ...updatedClass } : c)),
+        [day]: dayClasses.map((c) =>
+          c.id === classId ? { ...c, ...updatedClass } : c,
+        ),
       };
-      AsyncStorage.setItem('SAT_weekdayRoutine', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_weekdayRoutine", JSON.stringify(updated)).catch(
+        (e) => console.error(e),
+      );
       rescheduleAll6AMNotifications(updated);
       return updated;
     });
@@ -505,12 +572,18 @@ export function AppProvider({ children }) {
       id: Date.now().toString(),
       title,
       description,
-      date: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+      date: new Date().toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
       color,
     };
     setStickyNotes((prev) => {
       const updated = [newNote, ...prev];
-      AsyncStorage.setItem('SAT_stickyNotes', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_stickyNotes", JSON.stringify(updated)).catch(
+        (e) => console.error(e),
+      );
       return updated;
     });
   };
@@ -518,7 +591,9 @@ export function AppProvider({ children }) {
   const deleteStickyNote = async (id) => {
     setStickyNotes((prev) => {
       const updated = prev.filter((note) => note.id !== id);
-      AsyncStorage.setItem('SAT_stickyNotes', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_stickyNotes", JSON.stringify(updated)).catch(
+        (e) => console.error(e),
+      );
       return updated;
     });
   };
@@ -535,7 +610,9 @@ export function AppProvider({ children }) {
     };
     setTasks((prev) => {
       const updated = [newTask, ...prev];
-      AsyncStorage.setItem('SAT_tasks', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_tasks", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
@@ -543,15 +620,21 @@ export function AppProvider({ children }) {
   const deleteTask = async (id) => {
     setTasks((prev) => {
       const updated = prev.filter((t) => t.id !== id);
-      AsyncStorage.setItem('SAT_tasks', JSON.stringify(updated)).catch((e) => console.error(e));
+      AsyncStorage.setItem("SAT_tasks", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
 
   const toggleTaskCompleted = async (id) => {
     setTasks((prev) => {
-      const updated = prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t));
-      AsyncStorage.setItem('SAT_tasks', JSON.stringify(updated)).catch((e) => console.error(e));
+      const updated = prev.map((t) =>
+        t.id === id ? { ...t, completed: !t.completed } : t,
+      );
+      AsyncStorage.setItem("SAT_tasks", JSON.stringify(updated)).catch((e) =>
+        console.error(e),
+      );
       return updated;
     });
   };
@@ -561,14 +644,14 @@ export function AppProvider({ children }) {
     setCollegeName(name);
     setCollegeLogo(logoUri);
     try {
-      await AsyncStorage.setItem('SAT_collegeName', name);
+      await AsyncStorage.setItem("SAT_collegeName", name);
       if (logoUri) {
-        await AsyncStorage.setItem('SAT_collegeLogo', logoUri);
+        await AsyncStorage.setItem("SAT_collegeLogo", logoUri);
       } else {
-        await AsyncStorage.removeItem('SAT_collegeLogo');
+        await AsyncStorage.removeItem("SAT_collegeLogo");
       }
     } catch (e) {
-      console.error('AsyncStorage college info save error:', e);
+      console.error("AsyncStorage college info save error:", e);
     }
   };
 

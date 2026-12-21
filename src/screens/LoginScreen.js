@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -11,21 +11,21 @@ import {
   Alert,
   StatusBar,
   ScrollView,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'firebase/auth';
-import { auth } from '../config/firebaseConfig';
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuth } from "../context/AuthContext";
 
 const LoginScreen = () => {
+  const { login, signup } = useAuth();
   // State Management
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
 
   // Form States
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   // Password Visibility
   const [showPassword, setShowPassword] = useState(false);
@@ -33,87 +33,66 @@ const LoginScreen = () => {
 
   // Core Authentication Handler
   const handleAuth = async () => {
-    // Common validations
     if (!email.trim()) {
-      Alert.alert("Required", "Kripya apna email address daalein.");
+      Alert.alert("Required", "Please enter your email address.");
       return;
     }
     if (!password) {
-      Alert.alert("Required", "Kripya apna password daalein.");
+      Alert.alert("Required", "Please enter your password.");
+      return;
+    }
+
+    if (!isLoginMode && !name.trim()) {
+      Alert.alert("Required", "Please enter your name.");
+      return;
+    }
+    if (!isLoginMode && password.length < 6) {
+      Alert.alert("Weak password", "Password must be at least 6 characters.");
+      return;
+    }
+    if (!isLoginMode && password !== confirmPassword) {
+      Alert.alert("Password mismatch", "The passwords do not match.");
       return;
     }
 
     setIsLoading(true);
-
     try {
       if (isLoginMode) {
-        // --- LOGIN LOGIC ---
-        console.log("Login button dabaya gaya...");
-
-        const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
-
-        console.log("Login Success! User UID:", userCredential.user.uid);
-        Alert.alert("Success", "Firebase ne login pass kar diya hai!");
-
+        await login(email, password);
       } else {
-        // ─── SIGN UP FLOW ───
-        if (!name.trim()) {
-          Alert.alert("Required", "Kripya apna naam daalein.");
-          setIsLoading(false);
-          return;
+        const result = await signup({ email, password, displayName: name });
+        if (result.requiresEmailConfirmation) {
+          Alert.alert(
+            "Check your email",
+            "Your account was created. Confirm your email, then sign in.",
+          );
+        } else {
+          Alert.alert("Account created", "Your Supabase account is ready.");
         }
-        if (password.length < 6) {
-          Alert.alert("Weak Password", "Password kam se kam 6 characters ka hona chahiye.");
-          setIsLoading(false);
-          return;
-        }
-        if (password !== confirmPassword) {
-          Alert.alert("Mismatch", "Passwords match nahi ho rahe hain!");
-          setIsLoading(false);
-          return;
-        }
-
-        // 1. Create the account
-        const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-
-        // 2. Set the display name
-        await updateProfile(userCredential.user, { displayName: name.trim() });
-
-        // 3. CRITICAL: Sign out immediately to prevent auto-login
-        await signOut(auth);
-
-        // 4. Switch UI to Login mode, keep email pre-filled
         setIsLoginMode(true);
-        setPassword('');
-        setConfirmPassword('');
+        setPassword("");
+        setConfirmPassword("");
         setShowPassword(false);
         setShowConfirmPassword(false);
-        // email is intentionally NOT cleared so it stays pre-filled
-
-        // 5. Inform the user
-        Alert.alert("Success", "Account created successfully! Please enter your password to login.");
       }
     } catch (error) {
-      const errorCode = error.code || "";
-      console.log("Firebase Auth Error:", errorCode, error.message);
-
-      if (errorCode === 'auth/invalid-credential' || errorCode === 'auth/invalid-login-credentials') {
-        Alert.alert("Login Failed", "Email ya Password galat hai.");
-      } else if (errorCode === 'auth/email-already-in-use') {
-        Alert.alert("Error", "Yeh email pehle se registered hai. Kripya login karein.");
-      } else if (errorCode === 'auth/weak-password') {
-        Alert.alert("Weak Password", "Password kam se kam 6 characters ka hona chahiye.");
-      } else if (errorCode === 'auth/invalid-email') {
-        Alert.alert("Invalid Email", "Kripya ek sahi email format daalein.");
-      } else if (errorCode === 'auth/user-not-found') {
-        Alert.alert("Not Found", "Yeh account nahi mila. Kripya pehle account banayein.");
-      } else if (errorCode === 'auth/wrong-password') {
-        Alert.alert("Wrong Password", "Aapne galat password enter kiya hai.");
-      } else if (errorCode === 'auth/network-request-failed') {
-        Alert.alert("Network Error", "Internet connection check karein.");
-      } else {
-        Alert.alert("Error", error.message || "Kuch galat ho gaya, dobara try karein.");
+      const errorCode = error.code || error.status || "";
+      let message = error.message || "Please try again.";
+      if (
+        ["invalid_credentials", "bad_jwt", "400"].includes(String(errorCode))
+      ) {
+        message = "Email or password is incorrect.";
+      } else if (
+        ["user_already_exists", "email_exists"].includes(String(errorCode))
+      ) {
+        message = "An account already exists for this email. Please sign in.";
+      } else if (String(message).toLowerCase().includes("password")) {
+        message = error.message;
+      } else if (!error.message) {
+        message =
+          "Could not connect to Supabase. Check your connection and project configuration.";
       }
+      Alert.alert(isLoginMode ? "Login failed" : "Sign up failed", message);
     } finally {
       setIsLoading(false);
     }
@@ -122,8 +101,8 @@ const LoginScreen = () => {
   // Toggle between Login and Sign Up
   const toggleMode = () => {
     setIsLoginMode(!isLoginMode);
-    setPassword('');
-    setConfirmPassword('');
+    setPassword("");
+    setConfirmPassword("");
     setShowPassword(false);
     setShowConfirmPassword(false);
   };
@@ -131,7 +110,7 @@ const LoginScreen = () => {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <StatusBar barStyle="light-content" backgroundColor="#111520" />
       <ScrollView
@@ -139,7 +118,6 @@ const LoginScreen = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-
         {/* ─── HEADER ─── */}
         <View style={styles.headerContainer}>
           <View style={styles.logoCircle}>
@@ -147,17 +125,23 @@ const LoginScreen = () => {
           </View>
           <Text style={styles.appTitle}>Attendance Tracker</Text>
           <Text style={styles.appSubtitle}>
-            {isLoginMode ? 'Welcome back! Login to your account' : 'Create your new account'}
+            {isLoginMode
+              ? "Welcome back! Login to your account"
+              : "Create your new account"}
           </Text>
         </View>
 
         {/* ─── FORM ─── */}
         <View style={styles.formContainer}>
-
           {/* Name Input (Sign Up only) */}
           {!isLoginMode && (
             <View style={styles.inputWrapper}>
-              <Ionicons name="person-outline" size={20} color="#5C6B8A" style={styles.inputIcon} />
+              <Ionicons
+                name="person-outline"
+                size={20}
+                color="#5C6B8A"
+                style={styles.inputIcon}
+              />
               <TextInput
                 style={styles.input}
                 placeholder="Full Name"
@@ -171,7 +155,12 @@ const LoginScreen = () => {
 
           {/* Email Input */}
           <View style={styles.inputWrapper}>
-            <Ionicons name="mail-outline" size={20} color="#5C6B8A" style={styles.inputIcon} />
+            <Ionicons
+              name="mail-outline"
+              size={20}
+              color="#5C6B8A"
+              style={styles.inputIcon}
+            />
             <TextInput
               style={styles.input}
               placeholder="Email Address"
@@ -186,7 +175,12 @@ const LoginScreen = () => {
 
           {/* Password Input */}
           <View style={styles.inputWrapper}>
-            <Ionicons name="lock-closed-outline" size={20} color="#5C6B8A" style={styles.inputIcon} />
+            <Ionicons
+              name="lock-closed-outline"
+              size={20}
+              color="#5C6B8A"
+              style={styles.inputIcon}
+            />
             <TextInput
               style={styles.input}
               placeholder="Password"
@@ -196,9 +190,12 @@ const LoginScreen = () => {
               secureTextEntry={!showPassword}
               autoCapitalize="none"
             />
-            <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeIcon}
+            >
               <Ionicons
-                name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                name={showPassword ? "eye-outline" : "eye-off-outline"}
                 size={20}
                 color="#5C6B8A"
               />
@@ -208,7 +205,12 @@ const LoginScreen = () => {
           {/* Confirm Password Input (Sign Up only) */}
           {!isLoginMode && (
             <View style={styles.inputWrapper}>
-              <Ionicons name="lock-closed-outline" size={20} color="#5C6B8A" style={styles.inputIcon} />
+              <Ionicons
+                name="lock-closed-outline"
+                size={20}
+                color="#5C6B8A"
+                style={styles.inputIcon}
+              />
               <TextInput
                 style={styles.input}
                 placeholder="Confirm Password"
@@ -218,9 +220,12 @@ const LoginScreen = () => {
                 secureTextEntry={!showConfirmPassword}
                 autoCapitalize="none"
               />
-              <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeIcon}>
+              <TouchableOpacity
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                style={styles.eyeIcon}
+              >
                 <Ionicons
-                  name={showConfirmPassword ? 'eye-outline' : 'eye-off-outline'}
+                  name={showConfirmPassword ? "eye-outline" : "eye-off-outline"}
                   size={20}
                   color="#5C6B8A"
                 />
@@ -239,7 +244,7 @@ const LoginScreen = () => {
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
               <Text style={styles.mainButtonText}>
-                {isLoginMode ? 'Login' : 'Create Account'}
+                {isLoginMode ? "Login" : "Create Account"}
               </Text>
             )}
           </TouchableOpacity>
@@ -247,22 +252,22 @@ const LoginScreen = () => {
           {/* Mode Toggle */}
           <View style={styles.toggleContainer}>
             <Text style={styles.toggleText}>
-              {isLoginMode ? "Don't have an account? " : 'Already have an account? '}
+              {isLoginMode
+                ? "Don't have an account? "
+                : "Already have an account? "}
             </Text>
             <TouchableOpacity onPress={toggleMode}>
               <Text style={styles.toggleTextBold}>
-                {isLoginMode ? 'Create one' : 'Login here'}
+                {isLoginMode ? "Create one" : "Login here"}
               </Text>
             </TouchableOpacity>
           </View>
-
         </View>
 
         {/* ─── FOOTER ─── */}
         <Text style={styles.footerText}>
-          Secured by Firebase Authentication
+          Secured by Supabase Authentication
         </Text>
-
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -271,69 +276,69 @@ const LoginScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#111520',
+    backgroundColor: "#111520",
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
+    justifyContent: "center",
     paddingHorizontal: 24,
     paddingVertical: 40,
   },
 
   // ─── Header ───
   headerContainer: {
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: 36,
   },
   logoCircle: {
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: 'rgba(92, 136, 255, 0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(92, 136, 255, 0.1)",
+    justifyContent: "center",
+    alignItems: "center",
     marginBottom: 18,
     borderWidth: 1.5,
-    borderColor: 'rgba(92, 136, 255, 0.25)',
+    borderColor: "rgba(92, 136, 255, 0.25)",
   },
   appTitle: {
     fontSize: 28,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontWeight: "800",
+    color: "#FFFFFF",
     letterSpacing: 0.3,
     marginBottom: 8,
   },
   appSubtitle: {
     fontSize: 14,
-    color: '#7A8599',
-    fontWeight: '500',
+    color: "#7A8599",
+    fontWeight: "500",
   },
 
   // ─── Form ───
   formContainer: {
-    width: '100%',
+    width: "100%",
     maxWidth: 420,
-    alignSelf: 'center',
+    alignSelf: "center",
   },
   inputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1C2333',
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1C2333",
     borderRadius: 28,
     marginBottom: 14,
     paddingHorizontal: 18,
     height: 56,
     borderWidth: 1,
-    borderColor: '#2A344A',
+    borderColor: "#2A344A",
   },
   inputIcon: {
     marginRight: 12,
   },
   input: {
     flex: 1,
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 15,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   eyeIcon: {
     padding: 6,
@@ -341,13 +346,13 @@ const styles = StyleSheet.create({
 
   // ─── Button ───
   mainButton: {
-    backgroundColor: '#5C88FF',
+    backgroundColor: "#5C88FF",
     borderRadius: 28,
     height: 56,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     marginTop: 8,
-    shadowColor: '#5C88FF',
+    shadowColor: "#5C88FF",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 10,
@@ -357,35 +362,35 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   mainButtonText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: 0.5,
   },
 
   // ─── Toggle ───
   toggleContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
     marginTop: 24,
   },
   toggleText: {
-    color: '#7A8599',
+    color: "#7A8599",
     fontSize: 14,
   },
   toggleTextBold: {
-    color: '#A78BFA',
+    color: "#A78BFA",
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 
   // ─── Footer ───
   footerText: {
     fontSize: 11,
-    color: '#3D4A63',
-    textAlign: 'center',
+    color: "#3D4A63",
+    textAlign: "center",
     marginTop: 32,
-    fontWeight: '500',
+    fontWeight: "500",
     letterSpacing: 0.5,
   },
 });

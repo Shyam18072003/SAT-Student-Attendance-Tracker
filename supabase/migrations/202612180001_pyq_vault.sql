@@ -1,7 +1,6 @@
 -- PYQ Vault schema and access control. Safe to re-run.
--- Configure Firebase as a Supabase third-party auth provider and issue a server-side
--- Firebase custom claim { "admin": true } for trusted PYQ administrators. The same
--- claim is enforced here by RLS; client-side admin checks are only for UI visibility.
+-- Apply the follow-up auth/user-logs migration to add profile-backed admin roles.
+-- Client-side admin checks only control UI visibility; RLS enforces all writes.
 
 create extension if not exists pgcrypto;
 

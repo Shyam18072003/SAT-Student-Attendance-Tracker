@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -28,6 +29,7 @@ import { COLORS, SPACING, SIZES } from "../theme/theme";
 import {
   fetchPyqHierarchy,
   fetchPyqPapers,
+  getEquivalentPyqSubjectIds,
   subscribeToPyqChanges,
   uploadPyqPaper,
 } from "../services/pyqService";
@@ -221,19 +223,17 @@ export default function PYQScreen({ navigation }) {
     }
     setLoadingPapers(true);
     try {
+      const subjectIds = getEquivalentPyqSubjectIds(hierarchy, selection);
       const result = await fetchPyqPapers({
         universityId: selection.universityId,
-        collegeId: selection.collegeId,
-        branchId: selection.branchId,
-        semesterId: selection.semesterId,
-        subjectId: selection.subjectId,
+        subjectIds,
       });
       if (
         request === requestId.current &&
         currentSubjectId === selection.subjectId
       ) {
         setPapers(
-          result.filter((paper) => paper.subject_id === currentSubjectId),
+          result.filter((paper) => subjectIds.includes(paper.subject_id)),
         );
         setNotice("");
       }
@@ -245,7 +245,7 @@ export default function PYQScreen({ navigation }) {
     } finally {
       if (request === requestId.current) setLoadingPapers(false);
     }
-  }, [selection]);
+  }, [hierarchy, selection]);
 
   useFocusEffect(
     useCallback(() => {
@@ -301,7 +301,7 @@ export default function PYQScreen({ navigation }) {
   const openPaper = async (paper, download = false) => {
     if (
       !paper?.subject_id ||
-      paper.subject_id !== selection.subjectId ||
+      !equivalentSubjectIds.includes(paper.subject_id) ||
       !paper.file_url
     ) {
       setNotice("This paper is not available for the selected subject.");
@@ -324,17 +324,20 @@ export default function PYQScreen({ navigation }) {
 
   const uploadForYear = async (year, asset) => {
     if (!isAdmin) return;
-    if (!SELECTION_KEYS.every((key) => selection[key])) {
-      setNotice(
-        "Select a university, college, branch, semester, and subject first.",
-      );
+    if (
+      !selection.universityId ||
+      !selection.branchId ||
+      !selection.semesterId ||
+      !selection.subjectId
+    ) {
+      setNotice("Select a university, branch, semester, and subject first.");
       return;
     }
     try {
       setUploadingYear(String(year));
       await uploadPyqPaper({
         universityId: selection.universityId,
-        collegeId: selection.collegeId,
+        collegeId: null,
         branchId: selection.branchId,
         semesterId: selection.semesterId,
         subjectId: selection.subjectId,
@@ -377,8 +380,12 @@ export default function PYQScreen({ navigation }) {
   };
 
   const selectedSubject = selectedRecordFor(4);
-  const visiblePapers = papers.filter(
-    (paper) => paper.subject_id === selection.subjectId,
+  const equivalentSubjectIds = useMemo(
+    () => getEquivalentPyqSubjectIds(hierarchy, selection),
+    [hierarchy, selection],
+  );
+  const visiblePapers = papers.filter((paper) =>
+    equivalentSubjectIds.includes(paper.subject_id),
   );
 
   return (
